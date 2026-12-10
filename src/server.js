@@ -30,7 +30,8 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/categories', require('./routes/categories'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/enhance', require('./routes/enhance')); 
-app.use('/api/orders', require('./routes/orders'));   
+app.use('/api/orders', require('./routes/orders')); 
+app.use('/api/reports', require('./routes/reports'));  
 
 app.use((req, res) => res.status(404).json({ message: 'Endpoint tidak ditemukan' }));
 
