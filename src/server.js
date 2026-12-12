@@ -2,16 +2,20 @@ const path = require('path');
 const dotenv = require('dotenv');
 
 // Muat .env dari beberapa lokasi yang mungkin (nilai yang sudah terisi tidak ditimpa).
-// 1) satu folder di atas server.js  -> backend/.env   (kalau server.js ada di backend/src)
-// 2) folder yang sama dengan server.js -> backend/.env (kalau server.js ada di backend/)
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config({ path: path.resolve(__dirname, './.env') });
 
 const express = require('express');
+// Supaya error di route async masuk ke penangan error (bukan bikin server hang)
+try { require('express-async-errors'); } catch (e) { /* tidak terpasang: dilewati */ }
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const multer = require('multer');
 const { UPLOAD_DIR } = require('./middleware/upload');
+const auth = require('./middleware/auth');
+const requireAdmin = require('./middleware/requireAdmin');
+
+const admin = [auth, requireAdmin]; // login + harus role admin
 
 if (!process.env.JWT_SECRET) {
   console.error('JWT_SECRET belum diisi di file .env');
@@ -27,9 +31,13 @@ app.use('/api/uploads', express.static(UPLOAD_DIR, { maxAge: '365d', immutable: 
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 app.use('/api/auth', require('./routes/auth'));
-app.use('/api/categories', require('./routes/categories'));
-app.use('/api/products', require('./routes/products'));
-app.use('/api/enhance', require('./routes/enhance')); // <-- BARIS BARU
+app.use('/api/shop', require('./routes/shop'));                        // untuk aplikasi MOBILE
+app.use('/api/categories', ...admin, require('./routes/categories'));  // untuk web ADMIN
+app.use('/api/products', ...admin, require('./routes/products'));
+app.use('/api/enhance', ...admin, require('./routes/enhance'));
+app.use('/api/orders', ...admin, require('./routes/orders'));
+app.use('/api/reports', ...admin, require('./routes/reports'));
+app.use('/api/stats', ...admin, require('./routes/stats'));
 
 app.use((req, res) => res.status(404).json({ message: 'Endpoint tidak ditemukan' }));
 
