@@ -62,8 +62,16 @@ function buildFallbackInsight(data) {
 
 async function generateInventoryInsight(rawInput) {
   const cleanInput = anonymizeSnapshot(rawInput);
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+  const clean = (v) => (v || "").trim().replace(/^["']|["']$/g, "");
+  const apiKey = clean(process.env.GEMINI_API_KEY);
+  // Model dari .env dicoba dulu; kalau 404 (tidak tersedia), lanjut ke kandidat berikutnya.
+  const candidates = [
+    clean(process.env.GEMINI_MODEL),
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3-flash-preview",
+  ].filter((m, i, arr) => m && arr.indexOf(m) === i);
 
   // Jika GEMINI_API_KEY belum diisi, kembalikan fallback JSON tervalidasi agar alur tetap bisa dites
   if (!apiKey) {
@@ -109,23 +117,56 @@ Kamu adalah analis inventori dan penjualan untuk toko aksesori gelang Italian Br
 ${JSON.stringify(cleanInput)}
 `.trim();
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.2,
-        },
-      }),
-    }
-  );
+  const body = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      temperature: 0.2,
+    },
+  });
 
-  if (!response.ok) {
-    throw new Error(`Gemini API error (${response.status})`);
+  let response = null;
+  const tried = [];
+  for (const model of candidates) {
+    console.log(`[AI] Mengirim ke Gemini, model: ${model} ...`);
+    let r;
+    try {
+      r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+          body,
+          signal: AbortSignal.timeout(45000), // jangan menggantung lebih dari 45 detik
+        }
+      );
+    } catch (e) {
+      const timeout = e?.name === "TimeoutError" || e?.name === "AbortError";
+      throw new Error(
+        timeout
+          ? `Gemini tidak merespons dalam 45 detik (model ${model}). Cek koneksi internet lalu coba lagi.`
+          : `Tidak bisa terhubung ke Gemini: ${e?.cause?.code || e?.message}`
+      );
+    }
+    if (r.ok) {
+      console.log(`[AI] Gemini memakai model: ${model}`);
+      response = r;
+      break;
+    }
+    const errJson = await r.json().catch(() => null);
+    const detail = errJson?.error?.message || "(tanpa detail)";
+    console.error(`[AI] Gemini ${model} -> ${r.status}: ${detail}`);
+    tried.push(`${model} (${r.status})`);
+    if (r.status !== 404) {
+      // Selain 404 (key salah, kuota habis, dll) tidak ada gunanya ganti model
+      throw new Error(`Gemini API error ${r.status}: ${detail}`);
+    }
+  }
+
+  if (!response) {
+    throw new Error(
+      `Semua model Gemini ditolak (404): ${tried.join(", ")}. Cek terminal backend untuk detailnya.`
+    );
   }
 
   const json = await response.json();

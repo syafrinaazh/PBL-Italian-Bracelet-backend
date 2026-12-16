@@ -61,12 +61,30 @@ router.post("/insights", async (req, res) => {
       typeof req.body?.focus_note === "string" ? req.body.focus_note : "";
 
     const [products] = await db.query(
-      `SELECT id, name, stock, price FROM products ORDER BY id ASC LIMIT 100`
+      `SELECT p.id, p.name, p.stock, p.price, c.name AS category_name
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       ORDER BY p.id ASC LIMIT 100`
     );
 
     const [orders] = await db.query(
-      `SELECT id, status, total_price AS total FROM orders ORDER BY id DESC LIMIT 50`
+      `SELECT id, status, total FROM orders ORDER BY id DESC LIMIT 50`
     );
+
+    // Sertakan item per pesanan (tanpa data pelanggan) supaya AI bisa melihat
+    // komponen yang sering dibeli bersamaan untuk ide paket.
+    if (orders.length) {
+      const [items] = await db.query(
+        `SELECT order_id, product_name, qty FROM order_items WHERE order_id IN (?)`,
+        [orders.map((o) => o.id)]
+      );
+      const byOrder = new Map();
+      for (const it of items) {
+        if (!byOrder.has(it.order_id)) byOrder.set(it.order_id, []);
+        byOrder.get(it.order_id).push(it);
+      }
+      for (const o of orders) o.items = byOrder.get(o.id) || [];
+    }
 
     const result = await generateInventoryInsight({
       products,
@@ -111,14 +129,17 @@ router.patch("/insights/:id/verify", async (req, res) => {
     const verifiedBy =
       typeof req.body?.verified_by === "string" && req.body.verified_by.trim()
         ? req.body.verified_by.trim().slice(0, 120)
-        : "Admin";
+        : req.user?.email || "Admin";
 
-    await db.query(
+    const [upd] = await db.query(
       `UPDATE ai_insights
        SET is_verified = 1, verified_by = ?, verified_at = NOW()
        WHERE id = ?`,
       [verifiedBy, id]
     );
+    if (!upd.affectedRows) {
+      return res.status(404).json({ message: "Insight tidak ditemukan." });
+    }
 
     res.json({ id, is_verified: true, verified_by: verifiedBy });
   } catch (err) {

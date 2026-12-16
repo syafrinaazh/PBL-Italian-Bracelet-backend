@@ -38,6 +38,7 @@ app.use('/api/enhance', ...admin, require('./routes/enhance'));
 app.use('/api/orders', ...admin, require('./routes/orders'));
 app.use('/api/reports', ...admin, require('./routes/reports'));
 app.use('/api/stats', ...admin, require('./routes/stats'));
+app.use('/api/ai', ...admin, require('./routes/ai'));
 
 app.use((req, res) => res.status(404).json({ message: 'Endpoint tidak ditemukan' }));
 
