@@ -19,7 +19,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
-
+app.use((req, res, next) => { console.log('MASUK:', req.method, req.originalUrl); next(); });
 app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://localhost:3000', credentials: true }));
 app.use(express.json());
 app.use(cookieParser());
@@ -32,6 +32,7 @@ app.use('/api/products', require('./routes/products'));
 app.use('/api/enhance', require('./routes/enhance')); 
 app.use('/api/orders', require('./routes/orders')); 
 app.use('/api/reports', require('./routes/reports'));  
+app.use('/api/ai', require('./middleware/auth'), require('./routes/ai'));
 
 app.use((req, res) => res.status(404).json({ message: 'Endpoint tidak ditemukan' }));
 
